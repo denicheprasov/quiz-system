@@ -38,7 +38,7 @@ class Quiz(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, index=True)
     description = Column(Text, nullable=True)
-    created_by = Column(Integer, ForeignKey("users.id"))
+    created_by = Column(Integer, ForeignKey("users.id"), index=True)
     created_at = Column(DateTime, default=utcnow)
     is_active = Column(Boolean, default=True)
     
@@ -51,7 +51,7 @@ class Question(Base):
     __tablename__ = "questions"
     
     id = Column(Integer, primary_key=True, index=True)
-    quiz_id = Column(Integer, ForeignKey("quizzes.id"))
+    quiz_id = Column(Integer, ForeignKey("quizzes.id"), index=True)
     number = Column(Integer, nullable=False)
     text = Column(Text, nullable=False)
     image_url = Column(String(500), nullable=True)
@@ -70,8 +70,8 @@ class Result(Base):
     __tablename__ = "results"
     
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"))
-    quiz_id = Column(Integer, ForeignKey("quizzes.id"))
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    quiz_id = Column(Integer, ForeignKey("quizzes.id"), index=True)
     assigned_test_id = Column(Integer, ForeignKey("assigned_tests.id"), nullable=True)
     score = Column(Integer)
     total_possible = Column(Integer)
@@ -87,8 +87,8 @@ class TaskBank(Base):
     __tablename__ = "task_bank"
     
     id = Column(Integer, primary_key=True, index=True)
-    task_number = Column(Integer, nullable=False)
-    source_file = Column(String(255), nullable=True)
+    task_number = Column(Integer, nullable=False, index=True)
+    source_file = Column(String(255), nullable=True, index=True)
     order_in_file = Column(Integer, nullable=True)
     
     text = Column(Text, nullable=False)
@@ -116,7 +116,7 @@ class Variant(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
-    created_by = Column(Integer, ForeignKey("users.id"))
+    created_by = Column(Integer, ForeignKey("users.id"), index=True)
     created_at = Column(DateTime, default=utcnow)
     is_active = Column(Boolean, default=True)
     is_public = Column(Boolean, default=False)
@@ -128,8 +128,8 @@ class VariantTask(Base):
     __tablename__ = "variant_tasks"
     
     id = Column(Integer, primary_key=True, index=True)
-    variant_id = Column(Integer, ForeignKey("variants.id"))
-    task_bank_id = Column(Integer, ForeignKey("task_bank.id"))
+    variant_id = Column(Integer, ForeignKey("variants.id"), index=True)
+    task_bank_id = Column(Integer, ForeignKey("task_bank.id"), index=True)
     order_number = Column(Integer, nullable=False)
     created_at = Column(DateTime, default=utcnow)
     
@@ -141,8 +141,8 @@ class AssignedTest(Base):
     __tablename__ = "assigned_tests"
     
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"))
-    quiz_id = Column(Integer, ForeignKey("quizzes.id"))
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    quiz_id = Column(Integer, ForeignKey("quizzes.id"), index=True)
     assigned_by = Column(Integer, ForeignKey("users.id"))
     assigned_at = Column(DateTime, default=utcnow)
     due_date = Column(DateTime, nullable=True)
@@ -166,7 +166,7 @@ class PracticeSession(Base):
     __tablename__ = "practice_sessions"
     
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"))
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
     title = Column(String(255), nullable=True)
     total_tasks = Column(Integer, default=0)
     completed_tasks = Column(Integer, default=0)
@@ -195,8 +195,8 @@ class GroupMember(Base):
     __tablename__ = "group_members"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    group_id = Column(Integer, ForeignKey("student_groups.id"), nullable=False)
-    student_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    group_id = Column(Integer, ForeignKey("student_groups.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     joined_at = Column(DateTime, default=utcnow)
 
     group = relationship("StudentGroup", back_populates="members")
@@ -207,8 +207,8 @@ class PracticeTask(Base):
     __tablename__ = "practice_tasks"
     
     id = Column(Integer, primary_key=True, index=True)
-    session_id = Column(Integer, ForeignKey("practice_sessions.id"))
-    task_bank_id = Column(Integer, ForeignKey("task_bank.id"))
+    session_id = Column(Integer, ForeignKey("practice_sessions.id"), index=True)
+    task_bank_id = Column(Integer, ForeignKey("task_bank.id"), index=True)
     order_number = Column(Integer, nullable=False)
     user_answer = Column(String(50), nullable=True)
     is_correct = Column(Boolean, default=False)
@@ -223,15 +223,16 @@ class VariantAssignment(Base):
     __tablename__ = "variant_assignments"
 
     id = Column(Integer, primary_key=True, index=True)
-    variant_id = Column(Integer, ForeignKey("variants.id"), nullable=False)
-    student_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    assigned_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    variant_id = Column(Integer, ForeignKey("variants.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    assigned_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     assigned_at = Column(DateTime, default=utcnow)
     status = Column(String(20), default="pending")
     score = Column(Integer, default=0)
     total = Column(Integer, default=0)
     results = Column(JSON, nullable=True)
     due_date = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
 
     variant = relationship("Variant")
     student = relationship("User", foreign_keys=[student_id])

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from app import models, database, auth
 from app.auth import get_user_from_request, get_display_name
 
@@ -211,21 +212,28 @@ def get_group_variants(
             models.GroupMember.group_id == group_id
         ).all()
     ]
+    if not member_ids:
+        return []
 
-    assignments = db.query(models.VariantAssignment).filter(
+    rows = db.query(
+        models.VariantAssignment.variant_id,
+        models.Variant.title,
+        func.max(models.VariantAssignment.assigned_at),
+        func.count(func.distinct(models.VariantAssignment.student_id)),
+    ).outerjoin(
+        models.Variant, models.Variant.id == models.VariantAssignment.variant_id
+    ).filter(
         models.VariantAssignment.student_id.in_(member_ids)
-    ).order_by(models.VariantAssignment.assigned_at.desc()).all()
+    ).group_by(
+        models.VariantAssignment.variant_id, models.Variant.title
+    ).order_by(func.max(models.VariantAssignment.assigned_at).desc()).all()
 
-    seen = {}
-    for a in assignments:
-        key = a.variant_id
-        if key not in seen:
-            variant = db.query(models.Variant).filter(models.Variant.id == a.variant_id).first()
-            seen[key] = {
-                "variant_id": a.variant_id,
-                "title": variant.title if variant else "Вариант",
-                "assigned_at": a.assigned_at.isoformat() if a.assigned_at else None,
-                "student_count": len([x for x in assignments if x.variant_id == a.variant_id]),
-            }
-
-    return list(seen.values())
+    return [
+        {
+            "variant_id": variant_id,
+            "title": title or "Вариант",
+            "assigned_at": assigned_at.isoformat() if assigned_at else None,
+            "student_count": student_count or 0,
+        }
+        for variant_id, title, assigned_at, student_count in rows
+    ]

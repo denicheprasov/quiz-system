@@ -10,19 +10,32 @@ from app.utils import utcnow
 
 
 def _normalize_numbers(val: str) -> list:
-    """Извлекает все числа из строки в порядке их появления"""
+    """Извлекает все числа из строки в порядке их появления.
+
+    Десятичный разделитель приводится к точке: "1,5" и "1.5" — одно и то же.
+    Запятая с пробелом ("1, 2, 3") остаётся разделителем списка.
+    """
     if not val:
         return []
-    clean = re.sub(r'\d+\)', '', val)
-    nums = re.findall(r"-?\d+", clean.replace("<br/>", " ").replace("\n", " "))
-    return nums
+    clean = val.replace("<br/>", " ").replace("<br>", " ").replace("\n", " ")
+    clean = clean.replace("−", "-").replace("–", "-").replace("—", "-")
+    clean = re.sub(r'\d+\)', '', clean)
+    clean = re.sub(r'(?<=\d)[.,](?=\d)', '.', clean)
+    return re.findall(r"-?\d+(?:\.\d+)?", clean)
 
 
 def _normalize_text(val: str) -> str:
     if not val:
         return ""
     text = val.replace("<br/>", " ").replace("<br>", " ").replace("\n", " ")
-    return re.sub(r"\s+", " ", text).strip().casefold()
+    text = text.replace("ё", "е").replace("Ё", "Е")
+    text = text.replace("«", '"').replace("»", '"').replace("“", '"').replace("”", '"')
+    text = text.replace("−", "-").replace("–", "-").replace("—", "-")
+    text = re.sub(r'(?<=\d)[.,](?=\d)', '.', text)
+    text = re.sub(r"[!?;:]+", "", text)
+    text = text.replace(",", " ")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text.strip(" .").casefold()
 
 
 def _answers_match(user_answer: str, correct_answer: str) -> bool:
@@ -118,6 +131,9 @@ def student_dashboard_api(request: Request, db: Session = Depends(database.get_d
         .count()
     )
 
+    # Статистика по завершённым вариантам доступна учителю
+    # через /api/teacher/variant-results.
+
     # Группы ученика
     memberships = db.query(models.GroupMember).filter(
         models.GroupMember.student_id == current_user.id
@@ -159,6 +175,7 @@ def get_student_bank_api(
     request: Request,
     task_number: Optional[int] = None,
     difficulty: Optional[str] = None,
+    search: Optional[str] = None,
     limit: int = 100,
     db: Session = Depends(database.get_db),
 ):
@@ -174,6 +191,8 @@ def get_student_bank_api(
         query = query.filter(models.TaskBank.task_number == task_number)
     if difficulty:
         query = query.filter(models.TaskBank.difficulty == difficulty)
+    if search and search.strip():
+        query = query.filter(models.TaskBank.text.ilike(f"%{search.strip()}%"))
 
     return (
         query.order_by(models.TaskBank.task_number, models.TaskBank.order_in_file)
@@ -315,7 +334,7 @@ def clear_history_api(request: Request, db: Session = Depends(database.get_db)):
     db.query(models.VariantAssignment).filter(
         models.VariantAssignment.student_id == current_user.id
     ).update(
-        {"results": None, "score": 0, "total": 0},
+        {"results": None, "score": 0, "total": 0, "completed_at": None},
         synchronize_session=False,
     )
 
@@ -625,13 +644,20 @@ def submit_variant(
         user_answer = answers.get(str(vt.id), "")
         is_correct = _answers_match(user_answer, task.correct_answer)
         if is_correct:
+            status = "correct"
             correct += 1
+        elif not (user_answer or "").strip():
+            status = "skipped"
+        else:
+            status = "incorrect"
         results.append({
             "variant_task_id": vt.id,
             "order_number": vt.order_number,
+            "task_number": task.task_number,
             "user_answer": user_answer,
             "correct_answer": task.correct_answer,
             "is_correct": is_correct,
+            "status": status,
         })
 
     if assignment:
@@ -647,6 +673,7 @@ def submit_variant(
     assignment.score = correct
     assignment.total = total
     assignment.results = results
+    assignment.completed_at = utcnow()
     db.commit()
 
     return {"score": correct, "total": total, "results": results}

@@ -1,18 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.orm import Session
-from app.limiter import limiter
-from app import models, schemas, auth, database
+from app.limiter import rate_limit
+from app import models, schemas, auth, database, security
 from datetime import timedelta
-import os
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-IS_PRODUCTION = os.environ.get("IS_PRODUCTION", "")
-RATE_LIMIT_ENABLED = os.environ.get("RATE_LIMIT_ENABLED", "1") == "1"
-
 
 @router.post("/register")
+@rate_limit("5/minute")
 def register(
+    request: Request,
     user_data: schemas.UserCreate,
     response: Response,
     db: Session = Depends(database.get_db)
@@ -47,7 +45,7 @@ def register(
             value=access_token,
             httponly=True,
             samesite="lax",
-            secure=bool(IS_PRODUCTION),
+            secure=False,
             max_age=1800,
             path="/"
         )
@@ -72,12 +70,22 @@ def register(
 
 
 def login_route(request: Request, user_data: dict, response: Response, db: Session):
-    user = auth.authenticate_user(db, user_data.get("username"), user_data.get("password"))
+    username = user_data.get("username")
+    if security.is_login_locked(username):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Слишком много неудачных попыток входа. Попробуйте позже.",
+        )
+
+    user = auth.authenticate_user(db, username, user_data.get("password"))
     if not user:
+        security.register_login_failure(username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
         )
+
+    security.reset_login_failures(username)
 
     access_token = auth.create_access_token(
         data={"sub": user.username},
@@ -89,7 +97,7 @@ def login_route(request: Request, user_data: dict, response: Response, db: Sessi
         value=access_token,
         httponly=True,
         samesite="lax",
-        secure=bool(IS_PRODUCTION),
+        secure=False,
         max_age=1800,
         path="/"
     )
@@ -109,12 +117,7 @@ def login_route(request: Request, user_data: dict, response: Response, db: Sessi
     }
 
 
-if RATE_LIMIT_ENABLED:
-    @router.post("/login", response_model=schemas.LoginResponse)
-    @limiter.limit("10/minute")
-    def login(request: Request, user_data: dict, response: Response, db: Session = Depends(database.get_db)):
-        return login_route(request, user_data, response, db)
-else:
-    @router.post("/login", response_model=schemas.LoginResponse)
-    def login(request: Request, user_data: dict, response: Response, db: Session = Depends(database.get_db)):
-        return login_route(request, user_data, response, db)
+@router.post("/login", response_model=schemas.LoginResponse)
+@rate_limit("10/minute")
+def login(request: Request, user_data: dict, response: Response, db: Session = Depends(database.get_db)):
+    return login_route(request, user_data, response, db)

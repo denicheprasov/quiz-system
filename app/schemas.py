@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, EmailStr
+from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
 from typing import List, Optional, Dict
 from datetime import datetime
 from enum import Enum
@@ -153,6 +153,25 @@ class TaskBankCreate(TaskBankBase):
     pass
 
 
+class TaskBankUpdate(BaseModel):
+    """Частичное обновление задания из редактора банка."""
+    text: Optional[str] = None
+    correct_answer: Optional[str] = None
+    image_url: Optional[str] = None
+    difficulty: Optional[str] = None
+    answer_count: Optional[int] = Field(default=None, ge=1, le=10)
+
+    @field_validator("difficulty")
+    @classmethod
+    def validate_difficulty(cls, value):
+        if value in (None, ""):
+            return None
+        allowed = {"base", "easy", "medium", "hard", "impossible"}
+        if value not in allowed:
+            raise ValueError(f"difficulty must be one of {sorted(allowed)}")
+        return value
+
+
 class TaskBankResponse(TaskBankBase):
     id: int
     created_at: datetime
@@ -181,6 +200,7 @@ class VariantCreate(VariantBase):
 
 class VariantTaskFields(BaseModel):
     id: int
+    task_bank_id: int
     order_number: int
 
     model_config = ConfigDict(from_attributes=True)
@@ -195,6 +215,7 @@ class VariantResponse(VariantBase):
     created_by: int
     created_by_name: Optional[str] = None
     assigned_groups: List[str] = []  # названия групп, которым выдан вариант
+    assigned_students: List[str] = []  # имена учеников, которым выдан вариант
     created_at: datetime
     is_active: bool
     variant_tasks: List[VariantTaskResponse] = []
@@ -212,6 +233,11 @@ class VariantPublic(VariantBase):
     variant_tasks: List[VariantTaskPublic] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AssignVariantStudentsRequest(BaseModel):
+    student_ids: List[int]
+    due_date: Optional[str] = None
 
 
 # ===== PRACTICE =====

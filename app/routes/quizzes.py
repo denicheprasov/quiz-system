@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
 import json
-from app import models, schemas, auth, database
+from app import models, schemas, auth, database, sanitize
 
 router = APIRouter(prefix="/quizzes", tags=["quizzes"])
 
@@ -36,7 +36,7 @@ def create_quiz(
         db_question = models.Question(
             quiz_id=db_quiz.id,
             number=q.number,
-            text=q.text,
+            text=sanitize.clean_html(q.text) or "",
             image_url=q.image_url,
             file_url=q.file_url,
             answer_count=len(q.correct_answers),

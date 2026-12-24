@@ -1,5 +1,9 @@
 import os
 os.environ["RATE_LIMIT_ENABLED"] = "0"
+TEST_DATABASE_URL = "sqlite:///./test.db"
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["SUPABASE_URL"] = ""
+os.environ["SUPABASE_SECRET_KEY"] = ""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +14,6 @@ from app.main import app
 from app.auth import get_password_hash
 from app.models import User, TaskBank, StudentGroup, GroupMember, Variant, VariantTask
 
-TEST_DATABASE_URL = "sqlite:///./test.db"
 test_engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 

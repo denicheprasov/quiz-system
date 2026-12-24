@@ -1,14 +1,34 @@
 from fastapi import APIRouter, Depends, HTTPException, Form
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from typing import List, Optional
 import os
-from app import models, schemas, auth, database
+from app import models, schemas, auth, database, sanitize
 from app.services.kpolyakov_parser import KpolyakovParser
 
 router = APIRouter(prefix="/bank", tags=["bank"])
 
 UPLOAD_DIR = "uploads"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+
+@router.get("/tasks/counts")
+def get_task_counts(
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    """Количество заданий по номерам — для ленивой загрузки банка."""
+    if not current_user.is_teacher:
+        raise HTTPException(status_code=403, detail="Only teachers can view bank")
+
+    rows = db.query(
+        models.TaskBank.task_number, func.count(models.TaskBank.id)
+    ).group_by(models.TaskBank.task_number).all()
+
+    return {
+        "total": sum(count for _, count in rows),
+        "counts": {str(number): count for number, count in rows},
+    }
 
 
 @router.get("/tasks", response_model=List[schemas.TaskBankResponse])
@@ -18,6 +38,7 @@ def get_tasks(
     task_number: Optional[int] = None,
     source_file: Optional[str] = None,
     difficulty: Optional[str] = None,
+    search: Optional[str] = None,
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
@@ -32,6 +53,8 @@ def get_tasks(
         query = query.filter(models.TaskBank.source_file == source_file)
     if difficulty:
         query = query.filter(models.TaskBank.difficulty == difficulty)
+    if search and search.strip():
+        query = query.filter(models.TaskBank.text.ilike(f"%{search.strip()}%"))
 
     tasks = (
         query.order_by(models.TaskBank.task_number, models.TaskBank.order_in_file)
@@ -108,10 +131,10 @@ def delete_task(
     return {"message": "Task deleted successfully"}
 
 
-@router.put("/tasks/{task_id}")
+@router.put("/tasks/{task_id}", response_model=schemas.TaskBankResponse)
 def update_task(
     task_id: int,
-    data: dict,
+    data: schemas.TaskBankUpdate,
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
@@ -122,16 +145,18 @@ def update_task(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    if "text" in data:
-        task.text = data["text"]
-    if "correct_answer" in data:
-        task.correct_answer = str(data["correct_answer"])
-    if "image_url" in data:
-        task.image_url = data["image_url"]
-    if "difficulty" in data:
-        task.difficulty = data["difficulty"] or None
-    if "answer_count" in data:
-        task.answer_count = int(data["answer_count"]) or 1
+    fields = data.model_dump(exclude_unset=True)
+
+    if "text" in fields:
+        task.text = sanitize.clean_html(fields["text"]) or ""
+    if "correct_answer" in fields and fields["correct_answer"] is not None:
+        task.correct_answer = str(fields["correct_answer"])
+    if "image_url" in fields:
+        task.image_url = fields["image_url"] or None
+    if "difficulty" in fields:
+        task.difficulty = fields["difficulty"] or None
+    if "answer_count" in fields and fields["answer_count"] is not None:
+        task.answer_count = fields["answer_count"] or 1
 
     db.commit()
     db.refresh(task)

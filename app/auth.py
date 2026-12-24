@@ -9,13 +9,7 @@ from app import models, database
 from app.utils import utcnow
 import os
 
-SECRET_KEY = os.environ.get("SECRET_KEY")
-if not SECRET_KEY:
-    if os.environ.get("IS_PRODUCTION"):
-        raise RuntimeError(
-            "SECRET_KEY environment variable must be set in production"
-        )
-    SECRET_KEY = "dev-secret-key-do-not-use-in-production"
+SECRET_KEY = os.environ.get("SECRET_KEY") or "dev-secret-key-do-not-use-in-production"
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 

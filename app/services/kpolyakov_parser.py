@@ -1,11 +1,13 @@
 import re
 import os
 import uuid
+import hashlib
 import urllib.request
 from typing import List, Dict, Optional
 from bs4 import BeautifulSoup, Tag
-from app.database import SessionLocal
+from app import database
 from app.models import TaskBank
+from app.sanitize import clean_html
 
 UPLOAD_DIR = os.path.normpath(os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "uploads"
@@ -32,17 +34,10 @@ class KpolyakovParser:
             raw = raw.replace("<br/>", "\n").replace("<br>", "\n")
             raw = raw.replace("<pre>", "\n").replace("</pre>", "\n")
 
-            # Преобразуем <img src="..."> в полные URL до удаления тегов
-            def resolve_img(m):
-                src = m.group(1)
-                if src.startswith("http"):
-                    url = src
-                elif src.startswith("/"):
-                    url = f"https://kpolyakov.spb.ru{src}"
-                else:
-                    url = f"{IMAGE_BASE_URL}/{src}"
-                return f'<img src="{url}" class="img-fluid question-image" style="display:block;margin:8px auto">'
-            raw = re.sub(r'<img\s+src="([^"]+)"[^>]*>', resolve_img, raw)
+            # Изображения хранятся отдельно в поле image_url, поэтому из текста
+            # теги <img> убираем: иначе HTML попадает в текст задания и картинка
+            # дублируется при отображении.
+            raw = re.sub(r'<img[^>]*>', ' ', raw)
 
             raw = re.sub(r'<a\s+href="[^"]+"[^>]*>([^<]+)</a>', r'\1', raw)
             raw = re.sub(r"<(?!sup>|/sup>|sub>|/sub>|img |br>|br/>)[a-zA-Z/][^>]*>", "", raw)
@@ -55,10 +50,18 @@ class KpolyakovParser:
             raw = raw.replace("&minus;", "−")
             raw = raw.replace("<b>Вопрос 1.</b>", "№19").replace("<b>Вопрос 2.</b>", "№20").replace("<b>Вопрос 3.</b>", "№21")
             raw = raw.replace("Вопрос 1.", "№19").replace("Вопрос 2.", "№20").replace("Вопрос 3.", "№21")
+            raw = re.sub(r'[ \t]{2,}', ' ', raw)
+            raw = re.sub(r' +\n', '\n', raw)
+            raw = re.sub(r'\n{3,}', '\n\n', raw)
             return raw.strip()
         return ""
 
     def _download_image(self, img_src: str) -> Optional[str]:
+        """Сохраняет картинку в uploads и возвращает локальный URL.
+
+        При любой ошибке (нет сети, прокси и т.п.) возвращает исходный
+        удалённый URL, чтобы задание не осталось без изображения.
+        """
         if not img_src:
             return None
         img_url = img_src
@@ -67,13 +70,26 @@ class KpolyakovParser:
         elif not img_url.startswith("http"):
             img_url = f"{IMAGE_BASE_URL}/{img_url}"
 
-        ext = os.path.splitext(img_url)[1].lower()
+        ext = os.path.splitext(img_url.split("?")[0])[1].lower()
         if ext not in (".gif", ".png", ".jpg", ".jpeg"):
             return None
 
-        if img_url.startswith("http"):
+        try:
+            req = urllib.request.Request(img_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read()
+            if not data:
+                return img_url
+
+            # Одинаковые картинки сохраняются один раз (дедупликация по содержимому).
+            filename = f"{hashlib.sha1(data).hexdigest()[:20]}{ext}"
+            path = os.path.join(UPLOAD_DIR, filename)
+            if not os.path.exists(path):
+                with open(path, "wb") as f:
+                    f.write(data)
+            return f"/uploads/{filename}"
+        except Exception:
             return img_url
-        return None
 
     def _extract_images_from_html(self, html_text: str) -> List[str]:
         urls = []
@@ -108,7 +124,7 @@ class KpolyakovParser:
 
         close_db = False
         if db_session is None:
-            db_session = SessionLocal()
+            db_session = database.new_session()
             close_db = True
 
         try:
@@ -143,6 +159,7 @@ class KpolyakovParser:
                     if part:
                         task_text += part + " "
                 task_text = task_text.strip()
+                task_text = clean_html(task_text) or ""
 
                 images = self._extract_images(topic_td)
                 file_urls = self._extract_files(topic_td)

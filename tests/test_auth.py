@@ -65,6 +65,21 @@ def test_login_nonexistent(client):
     assert r.status_code == 401
 
 
+def test_login_lockout_after_failed_attempts(client):
+    client.post("/auth/register", json={
+        "username": "lockme",
+        "email": "lockme@test.com",
+        "password": "correct"
+    })
+
+    for _ in range(5):
+        r = client.post("/auth/login", json={"username": "lockme", "password": "wrong"})
+        assert r.status_code == 401
+
+    r = client.post("/auth/login", json={"username": "lockme", "password": "correct"})
+    assert r.status_code == 429
+
+
 def test_logout(client, teacher_headers):
     r = client.get("/logout", headers=teacher_headers, follow_redirects=False)
     assert r.status_code in (302, 307)
