@@ -433,3 +433,17 @@ def test_export_variant_pdf_forbidden_for_student(client, student_headers, varia
 def test_export_variant_pdf_not_found(client, teacher_headers):
     r = client.get("/variants/999999/pdf", headers=teacher_headers)
     assert r.status_code == 404
+
+
+def test_student_generate_variant_returns_id(client, student_headers, sample_task, db):
+    from app import models
+
+    r = client.post("/student/api/generate-variant", json={}, headers=student_headers)
+    assert r.status_code == 200
+    data = r.json()
+    assert "id" in data
+    assert data["task_count"] == 1
+
+    variant = db.query(models.Variant).filter(models.Variant.id == data["id"]).first()
+    assert variant is not None
+    assert len(variant.variant_tasks) == 1

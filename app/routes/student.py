@@ -568,7 +568,16 @@ def generate_student_variant_api(
     db.commit()
     db.refresh(variant)
 
-    return variant
+    return {
+        "id": variant.id,
+        "title": variant.title,
+        "description": variant.description,
+        "created_by": variant.created_by,
+        "created_at": variant.created_at.isoformat() if variant.created_at else None,
+        "is_active": variant.is_active,
+        "is_public": variant.is_public,
+        "task_count": len(selected),
+    }
 
 
 @router.post("/variant/{variant_id}/check")
